@@ -65,7 +65,59 @@ const DEF={slots:[
  {name:'Hinge',moves:['Deadlift','Deadlift Variation']},
  {name:'Press',moves:['Bench Press','Strict Press','Push Press','Push Jerk','Split Jerk']}
 ],pos:0,log:[],metcon:-1,metconSkipped:false,draft:{}};
-const SEC={'Back Squat':'Bench Press','Front Squat':'Pull-Ups','Clean':'Push Press','Snatch / OHS':'Strict Press','Deadlift':'Pull-Ups or Rows','Bench Press':'Back Squat','Strict Press':'Pull-Ups or Rows','Push Press':'Bench Press','Push Jerk':'Pull-Ups','Split Jerk':'Rows'};
+const ACC=[
+ {n:'Pull-Ups',f:'vpull',s:'4',r:'6-8',eq:'Bodyweight, add weight when easy'},
+ {n:'Chin-Ups',f:'vpull',s:'3',r:'6-8',eq:'Bodyweight'},
+ {n:'Dumbbell Rows',f:'hpull',s:'3',r:'10',u:'per arm',eq:'50 lb dumbbell'},
+ {n:'Barbell Rows',f:'hpull',s:'4',r:'8',eq:'Barbell and plates'},
+ {n:'Bench Press',f:'hpress',s:'3',r:'8-10',eq:'Barbell and plates'},
+ {n:'Strict Press',f:'ohp',s:'3',r:'8',eq:'Barbell and plates'},
+ {n:'Push Press',f:'ohp',s:'4',r:'5',eq:'Barbell and plates'},
+ {n:'Back Squat',f:'squat',s:'3',r:'8',eq:'Barbell and plates'},
+ {n:'Bulgarian Split Squats',f:'uni',s:'3',r:'8-10',u:'per leg',eq:'Two 50 lb dumbbells, or a KB up to 70 lb'},
+ {n:'Reverse Lunges',f:'uni',s:'3',r:'8-10',u:'per leg',eq:'Barbell, dumbbells or KB'},
+ {n:'Walking Lunges',f:'uni',s:'3',r:'10',u:'per leg',eq:'Dumbbells or KB'},
+ {n:'Front-Rack Lunges',f:'uni',s:'3',r:'6-8',u:'per leg',eq:'Barbell or KB in the front rack'},
+ {n:'Double-Suitcase Lunges',f:'uni',s:'3',r:'8',u:'per leg',eq:'Two KBs or dumbbells at your sides'},
+ {n:'Romanian Deadlifts',f:'hinge',s:'3',r:'8-10',eq:'Barbell and plates'},
+ {n:'Barbell Glute Bridges',f:'hinge',s:'3',r:'8-12',eq:'Barbell and plates'}
+];
+/* base score for each secondary family, by the family of the current primary lift */
+const COMP={
+ squat:{hpress:3,vpull:3,hpull:2,ohp:1,uni:-5,hinge:-4,squat:-6},
+ oly:{ohp:2,hpress:1,vpull:3,hpull:2,uni:-4,hinge:-3,squat:-4},
+ hinge:{vpull:3,hpull:2,hpress:2,ohp:1,uni:-5,hinge:-6,squat:-4},
+ hpress:{vpull:3,hpull:3,uni:4.5,hinge:2,squat:1,ohp:-1,hpress:-6},
+ ohp:{vpull:3,hpull:3,uni:4.5,hinge:2,squat:1,hpress:-1,ohp:-6}
+};
+function famOf(n){const x=String(n||'').toLowerCase();
+ if(/bench/.test(x))return 'hpress';
+ if(/clean|snatch|\bohs\b/.test(x))return 'oly';
+ if(/lunge|split squat|step-?up/.test(x))return 'uni';
+ if(/squat/.test(x))return 'squat';
+ if(/deadlift|bridge|hip thrust|good morning|swing/.test(x))return 'hinge';
+ if(/press|jerk/.test(x))return 'ohp';
+ if(/pull|chin/.test(x))return 'vpull';
+ if(/\brows?\b/.test(x))return 'hpull';
+ return ''}
+function accOf(n){const x=String(n||'').trim().toLowerCase();return ACC.find(a=>a.n.toLowerCase()===x)}
+function recSec(){
+ const now=Date.now(),curM=at(S.pos).move,cur=famOf(curM),prev=S.pos>0?famOf(at(S.pos-1).move):'';
+ const nxt=[1,2,3].map(k=>famOf(at(S.pos+k).move)),LEGF=['squat','uni','hinge'],LOWER=['squat','hinge','oly'];
+ const rec=S.log.filter(e=>e.type==='secondary').sort((x,y)=>y.t-x.t).slice(0,3);
+ const lastUp=S.log.filter(e=>e.type==='primary'&&['hpress','ohp'].includes(famOf(e.move))).sort((x,y)=>y.t-x.t)[0];
+ const us=lastUp&&S.log.filter(e=>e.type==='secondary'&&e.t>lastUp.t&&e.t<=lastUp.t+20).sort((x,y)=>x.t-y.t)[0],upSec=us?famOf(us.move):'';
+ const rf=rec.map(e=>famOf(e.move)),lastN=rec[0]?String(rec[0].move).toLowerCase():'',base=COMP[cur]||{};
+ return ACC.map(a=>{let sc=base[a.f]||0;const why=[];
+  if(sc>=3)why.push('pairs well with '+curM);
+  if(a.f==='uni'&&(cur==='hpress'||cur==='ohp'))why.push('single-leg work after an upper-body lift');
+  nxt.forEach((f,i)=>{if(f===a.f)sc-=[3,1.5,.5][i];if(LEGF.includes(a.f)&&LOWER.includes(f))sc-=[1,.5,0][i]});
+  if(a.f===prev)sc-=2;
+  if(a.f===upSec&&(cur==='hpress'||cur==='ohp'))sc-=2;
+  if(a.f===rf[0])sc-=2;if(a.f===rf[1])sc-=1;if(a.n.toLowerCase()===lastN)sc-=2;
+  const lt=lastTime(a.n);
+  if(!lt){sc+=2;why.push("you haven't logged it yet")}else{const d=(now-lt.t)/864e5;if(d>=14){sc+=1.5;why.push('not done in a while')}else if(d>=7)sc+=1;else if(d<=1)sc-=2;else if(d<=3)sc-=1}
+  return{a,sc,why}}).sort((x,y)=>y.sc-x.sc)}
 const METCONS=[
  {t:'8-minute AMRAP',l:['200m run','8 pull-ups','10 push-ups']},
  {t:'7-minute AMRAP',l:['200m run','10 DB walking lunges','10 toes-to-bar']},
@@ -115,14 +167,16 @@ function home(){
  const d=S.draft,vn=curVN(),lt=lastTime(vn),pvv=d.pv!==undefined?d.pv:lastVar(cur.move);
  const lw=lt?parseFloat(lt.w):NaN,st=S.step??5,up=+(lw+st).toFixed(2);
  const sugg=isFinite(lw)?`<div class="btns"><button onclick="fillW(${lw})">Use last: ${lw}</button><button onclick="fillW(${up})">Try: ${up}</button></div>`:'';
- const sec=SEC[cur.move]||'Pull-Ups or Rows',mc=S.mc,own=d.mo!==undefined;
+ const R=recSec(),mc=S.mc,own=d.mo!==undefined;
+ const alts=[R[0],...R.slice(1,8).filter(x=>x.a.f!==R[0].a.f)].slice(0,3);window._rs=alts.map(x=>x.a.n);
+ const sugBlock=`<div class="small" style="margin-top:6px">Suggested: <b>${esc(R[0].a.n)}</b>${R[0].why.length?`<span class="dim"> · ${esc(R[0].why.slice(0,2).join(', '))}</span>`:''}</div><div style="display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 4px">${alts.map((x,j)=>`<button style="min-height:40px;padding:6px 12px;font-size:15px;${j?'':'border-color:var(--acc);color:var(--acc)'}" onclick="sugPick(${j})">${esc(x.a.n)}</button>`).join('')}</div>`;
  const SI=getSI();
- const secCard=`<div class="card sub"><div class="dim small">If you have time</div>${SI.map((it,i)=>{const nm=(it.n||'').trim(),sl=nm?lastTime(nm):null;return `<div style="${i?'border-top:1px solid var(--line);margin-top:14px;padding-top:12px':'margin-top:6px'}">
+ const secCard=`<div class="card sub"><div class="dim small">If you have time</div>${sugBlock}${SI.map((it,i)=>{const nm=(it.n||'').trim(),sl=nm?lastTime(nm):null;return `<div style="${i?'border-top:1px solid var(--line);margin-top:14px;padding-top:12px':'margin-top:6px'}">
  <label for="sv${i}">Movement</label><input id="sv${i}" type="text" list="mvlist" value="${esc(it.n)}" onfocus="this.select()" onchange="siSet(${i},'n',this.value);refreshS(${i})">
- <div id="sl${i}" class="dim small" style="margin-top:4px">${sl?'Last time: '+esc(fmtSet(sl))+(sl.n?' · '+esc(sl.n):''):''}</div>
+ <div id="sl${i}" class="dim small" style="margin-top:4px">${slHtml(i,nm)}</div>
  <div class="row">${sf(i,'w','Weight',it.w)}${sf(i,'s','Sets',it.s)}${sf(i,'r','Reps',it.r)}</div>
  <label for="st${i}">Notes</label><textarea id="st${i}" placeholder="Variation, scheme, anything specific" oninput="siSet(${i},'nt',this.value)">${esc(it.nt)}</textarea>
- ${i?`<button class="wide danger" style="min-height:40px" onclick="siDel(${i})">Remove</button>`:''}</div>`}).join('')}
+ <button class="wide danger" style="min-height:40px" onclick="siDel(${i})">${SI.length>1?'Remove':'Skip secondary'}</button></div>`}).join('')}
  <button class="wide" onclick="siAdd()">+ Add another movement</button></div>`;
  const pm=S.mode==='partner',on='border-color:var(--acc);color:var(--acc)';
  const modeSw=`<div class="btns" style="margin:6px 0 10px"><button style="${pm?'':on}" onclick="setMode('solo')">Solo</button><button style="${pm?on:''}" onclick="setMode('partner')">Partner</button></div>`;
@@ -153,7 +207,7 @@ function nameOf(e){return e.variation||e.move}
 function lifts(){return S.log.filter(e=>e.type==='primary'||e.type==='secondary')}
 function lastVar(m){const e=S.log.filter(x=>x.type==='primary'&&x.move===m).sort((a,b)=>a.t-b.t).pop();return e&&e.variation||''}
 function curVN(){const m=at(S.pos).move,d=S.draft;return ((d.pv!==undefined?d.pv:lastVar(m))||'').trim()||m}
-function getSI(){const d=S.draft;if(d.si)return d.si;const it={n:SEC[at(S.pos).move]||'Pull-Ups or Rows'};if(d.sw||d.ss||d.sr||d.sn){it.w=d.sw;it.s=d.ss;it.r=d.sr;it.nt=d.sn}return [it]}
+function getSI(){const d=S.draft;if(d.si)return d.si;const it={n:recSec()[0].a.n};if(d.sw||d.ss||d.sr||d.sn){it.w=d.sw;it.s=d.ss;it.r=d.sr;it.nt=d.sn}return [it]}
 function siSet(i,k,v){const a=S.draft.si=getSI();if(!a[i])a[i]={};a[i][k]=v;save()}
 function siAdd(){const a=S.draft.si=getSI();a.push({n:''});save();render()}
 function siDel(i){const a=S.draft.si=getSI();a.splice(i,1);if(!a.length)a.push({n:''});save();render()}
@@ -163,14 +217,21 @@ function primLast(){const cur=at(S.pos),vn=curVN(),lt=lastTime(vn),lw=lt?parseFl
  +(isFinite(lw)?`<div class="btns"><button onclick="fillW(${lw})">Use last: ${lw}</button><button onclick="fillW(${up})">Try: ${up}</button></div>`:'')
  +`<button class="wide" style="min-height:40px;font-size:15px;color:var(--dim)" onclick="showProgNow()">See ${esc(vn)} progression</button>`}
 function refreshP(){const lt=lastTime(curVN());$('ltp').innerHTML=primLast();[['pw','w'],['ps','s'],['pr','r']].forEach(([id,k])=>{const el=$(id);if(el)el.placeholder=lt?lt[k]:''})}
-function refreshS(i){const nm=((getSI()[i]||{}).n||'').trim(),sl=nm?lastTime(nm):null;$('sl'+i).innerHTML=sl?'Last time: '+esc(fmtSet(sl))+(sl.n?' · '+esc(sl.n):''):''}
+function slHtml(i,nm){nm=(nm||'').trim();if(!nm)return '';const sl=lastTime(nm),a=accOf(nm);
+ return (sl?'Last time: '+esc(fmtSet(sl))+(sl.n?' · '+esc(sl.n):''):'')
+ +(a?`<div style="margin-top:4px">Try ${a.s} × ${a.r}${a.u?' '+a.u:''} · ${esc(a.eq)} <button style="min-height:32px;padding:2px 10px;font-size:13px" onclick="rxFill(${i})">Fill</button></div>`:'')}
+function refreshS(i){const nm=((getSI()[i]||{}).n||'').trim();$('sl'+i).innerHTML=slHtml(i,nm)}
+function rxFill(i){const it=getSI()[i],a=accOf(it&&it.n);if(!a)return;siSet(i,'s',a.s);siSet(i,'r',a.r);if(a.u&&!(it.nt||'').trim())siSet(i,'nt',a.u);render()}
+function sugPick(j){const nm=window._rs[j],a=getSI(),e=a.findIndex(it=>!(it.n||'').trim());
+ if(e>=0)a[e]={n:nm};else if(!(a[0].w||a[0].s||a[0].r||a[0].nt))a[0]={n:nm};else a.push({n:nm});
+ S.draft.si=a;save();render()}
 function showProgNow(){view='progress';pg={k:'v',name:curVN()};render();scrollTo(0,0)}
 function showProg(k,i){pg={k,name:pgNames[i]};render();scrollTo(0,0)}
 function showFor(id){const e=S.log.find(x=>x.id===id);if(!e)return;closeSheet();view='progress';pg=(e.type==='primary'||e.type==='secondary')?{k:'v',name:nameOf(e)}:{k:'w',name:wkey(e)};render();scrollTo(0,0)}
 function setMode(m){if(S.mode===m)return;S.mode=m;pickMetcon();save();render()}
 function fillW(v){S.draft.pw=String(v);save();render()}
 function askLog(){
- const c=at(S.pos),n=at(S.pos+1),d=S.draft,mc=S.mc,own=d.mo!==undefined,sec=SEC[c.move]||'Pull-Ups or Rows';
+ const c=at(S.pos),n=at(S.pos+1),d=S.draft,mc=S.mc,own=d.mo!==undefined,sec=recSec()[0].a.n;
  const SI=getSI().filter(it=>(it.n||'').trim()),hasS=SI.some(it=>it.w||it.s||it.r||it.nt),mcOk=!S.metconSkipped&&(!own||!!d.mo.trim()),mcOn=mcOk&&(own||!!d.mr);
  sheet(`<h2>Log WOD</h2><div class="dim small">Check what you completed. Only the primary moves the queue.</div>
  <label class="ck"><input type="checkbox" checked disabled><span><b>Primary:</b> ${esc(curVN()===c.move?c.move:curVN()+' ('+c.move+')')}</span></label>
@@ -406,7 +467,7 @@ function progress(){
  const sc=sec.size?`<div class="card sub"><h2>Secondary lifts</h2><ul class="l">${[...sec].sort((a,b)=>lastT(b)-lastT(a)).map(row).join('')}</ul></div>`:'';
  const wk=W.size?`<div class="card"><h2>Workouts</h2><ul class="l">${[...W].sort((a,b)=>Math.max(...b[1].map(e=>e.t))-Math.max(...a[1].map(e=>e.t))).map(([k,a])=>{a.sort((x,y)=>y.t-x.t);return `<li onclick="showProg('w',${ref(k)})"><b>${esc(String(a[a.length-1].wk||a[a.length-1].move).slice(0,60))}</b><div class="dim small">${a.length} time${a.length>1?'s':''} · last ${fd(a[0].t)}${a[0].n?' · '+esc(a[0].n.slice(0,40)):''}</div></li>`}).join('')}</ul></div>`:'';
  return `<h2>Progress</h2><div class="dim small">Tap a movement or workout to see how it has progressed.</div>${cards}${sc}${wk}`}
-function fillList(){const set=new Set([...S.slots.flatMap(x=>x.moves),'Romanian Deadlift','Hang Clean','Squat Clean','Power Clean','Push Press','Rows','Pull-Ups',...lifts().map(nameOf)]);$('mvlist').innerHTML=[...set].filter(Boolean).map(n=>`<option value="${esc(n)}">`).join('')}
+function fillList(){const set=new Set([...S.slots.flatMap(x=>x.moves),...ACC.map(a=>a.n),'Romanian Deadlift','Hang Clean','Squat Clean','Power Clean','Rows',...lifts().map(nameOf)]);$('mvlist').innerHTML=[...set].filter(Boolean).map(n=>`<option value="${esc(n)}">`).join('')}
 function render(){
  fillList();$('app').innerHTML=view==='home'?home():view==='history'?history():view==='progress'?progress():view==='library'?library():settings();
  $('nav').innerHTML=[['home','Today'],['history','History'],['progress','Progress'],['settings','Rotation']].map(([v,l])=>`<button class="${view===v||(v==='settings'&&view==='library')?'on':''}" onclick="view='${v}';pg=null;render();scrollTo(0,0)">${l}</button>`).join('')}
