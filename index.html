@@ -90,8 +90,10 @@ const COMP={
  hpress:{vpull:3,hpull:3,uni:4.5,hinge:2,squat:1,ohp:-1,hpress:-6},
  ohp:{vpull:3,hpull:3,uni:4.5,hinge:2,squat:1,hpress:-1,ohp:-6}
 };
+const GRP={hpress:'push',ohp:'push',vpull:'pull',hpull:'pull',squat:'legs',uni:'legs',hinge:'legs',oly:'legs'};
 function famOf(n){const x=String(n||'').toLowerCase();
  if(/bench/.test(x))return 'hpress';
+ if(/snatch[ -]grip/.test(x)&&/press|jerk/.test(x))return 'ohp';
  if(/clean|snatch|\bohs\b/.test(x))return 'oly';
  if(/lunge|split squat|step-?up/.test(x))return 'uni';
  if(/squat/.test(x))return 'squat';
@@ -100,24 +102,29 @@ function famOf(n){const x=String(n||'').toLowerCase();
  if(/pull|chin/.test(x))return 'vpull';
  if(/\brows?\b/.test(x))return 'hpull';
  return ''}
-function accOf(n){const x=String(n||'').trim().toLowerCase();return ACC.find(a=>a.n.toLowerCase()===x)}
+function accOf(n){const k=t=>String(t||'').trim().toLowerCase().replace(/s$/,'');return ACC.find(a=>k(a.n)===k(n))}
+function famsOf(n){const x=String(n||'').toLowerCase();if(/pull|chin/.test(x)&&/\brows?\b/.test(x))return ['vpull','hpull'];const f=famOf(n);return f?[f]:[]}
+function lastFam(f){return S.log.filter(e=>(e.type==='primary'||e.type==='secondary')&&!accOf(nameOf(e))&&famsOf(nameOf(e)).includes(f)).sort((x,y)=>y.t-x.t)[0]}
 function recSec(){
  const now=Date.now(),curM=at(S.pos).move,cur=famOf(curM),prev=S.pos>0?famOf(at(S.pos-1).move):'';
  const nxt=[1,2,3].map(k=>famOf(at(S.pos+k).move)),LEGF=['squat','uni','hinge'],LOWER=['squat','hinge','oly'];
  const rec=S.log.filter(e=>e.type==='secondary').sort((x,y)=>y.t-x.t).slice(0,3);
  const lastUp=S.log.filter(e=>e.type==='primary'&&['hpress','ohp'].includes(famOf(e.move))).sort((x,y)=>y.t-x.t)[0];
  const us=lastUp&&S.log.filter(e=>e.type==='secondary'&&e.t>lastUp.t&&e.t<=lastUp.t+20).sort((x,y)=>x.t-y.t)[0],upSec=us?famOf(us.move):'';
- const rf=rec.map(e=>famOf(e.move)),lastN=rec[0]?String(rec[0].move).toLowerCase():'',base=COMP[cur]||{};
- return ACC.map(a=>{let sc=base[a.f]||0;const why=[];
+ const rf=rec.map(e=>famOf(e.move)),rg=rec.map(e=>GRP[famOf(e.move)]),pgrp=GRP[prev],lastN=rec[0]?String(rec[0].move).toLowerCase():'',base=COMP[cur]||{};
+ const out=ACC.map(a=>{let sc=base[a.f]||0;const why=[];
   if(sc>=3)why.push('pairs well with '+curM);
   if(a.f==='uni'&&(cur==='hpress'||cur==='ohp'))why.push('single-leg work after an upper-body lift');
   nxt.forEach((f,i)=>{if(f===a.f)sc-=[3,1.5,.5][i];if(LEGF.includes(a.f)&&LOWER.includes(f))sc-=[1,.5,0][i]});
   if(a.f===prev)sc-=2;
+  const g=GRP[a.f];if(g&&g===rg[0])sc-=3;if(g&&g===rg[1])sc-=1.5;if(g==='push'&&pgrp==='push')sc-=1.5;
   if(a.f===upSec&&(cur==='hpress'||cur==='ohp'))sc-=2;
   if(a.f===rf[0])sc-=2;if(a.f===rf[1])sc-=1;if(a.n.toLowerCase()===lastN)sc-=2;
-  const lt=lastTime(a.n);
+  const lt=lastTime(a.n)||lastTime(a.n.replace(/s$/,''))||lastFam(a.f);
   if(!lt){sc+=2;why.push("you haven't logged it yet")}else{const d=(now-lt.t)/864e5;if(d>=14){sc+=1.5;why.push('not done in a while')}else if(d>=7)sc+=1;else if(d<=1)sc-=2;else if(d<=3)sc-=1}
-  return{a,sc,why}}).sort((x,y)=>y.sc-x.sc)}
+  return{a,sc,why}}).sort((x,y)=>y.sc-x.sc);
+ const seen={},best=out.filter(x=>seen[x.a.f]?false:(seen[x.a.f]=1)),near=best.filter(x=>x.sc>=best[0].sc-1),pick=near[S.pos%near.length];
+ return [pick,...out.filter(x=>x!==pick)]}
 const METCONS=[
  {t:'8-minute AMRAP',l:['200m run','8 pull-ups','10 push-ups']},
  {t:'7-minute AMRAP',l:['200m run','10 DB walking lunges','10 toes-to-bar']},
