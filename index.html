@@ -146,7 +146,12 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fd=t=>new Date(t).toLocaleDateString(undefined,{month:'short',day:'numeric'});
 function at(i){const n=S.slots.length,s=S.slots[((i%n)+n)%n],r=Math.floor(i/n);return{move:s.moves[((r%s.moves.length)+s.moves.length)%s.moves.length],slot:s.name}}
-function lastTime(m){return S.log.filter(x=>(x.type==='primary'||x.type==='secondary')&&nameOf(x)===m).sort((a,b)=>a.t-b.t).pop()}
+function stOf(e){return e.status||'completed'}
+function stLbl(e){return stOf(e)[0].toUpperCase()+stOf(e).slice(1)}
+function lastTime(m){return S.log.filter(x=>(x.type==='primary'||x.type==='secondary')&&stOf(x)!=='skipped'&&nameOf(x)===m).sort((a,b)=>a.t-b.t).pop()}
+function lastGood(m){return S.log.filter(x=>(x.type==='primary'||x.type==='secondary')&&stOf(x)==='completed'&&nameOf(x)===m).sort((a,b)=>a.t-b.t).pop()}
+function stSeg(){return `<div class="btns" style="margin:4px 0 6px">${['completed','partial','skipped'].map(v=>`<button id="st_${v}" style="min-height:44px;font-size:15px;${v==='completed'?'border-color:var(--acc);color:var(--acc)':''}" onclick="setSt('${v}')">${v[0].toUpperCase()+v.slice(1)}</button>`).join('')}</div><div class="dim small" style="margin-bottom:6px">Any status moves the queue on. Only Completed sets feed weight suggestions.</div>`}
+function setSt(v){window._st=v;['completed','partial','skipped'].forEach(x=>{const b=$('st_'+x);if(b){b.style.borderColor=x===v?'var(--acc)':'';b.style.color=x===v?'var(--acc)':''}})}
 function fmtSet(e){const b=[e.w,e.s,e.r].map(v=>v===''||v==null?'?':v);return b.join(' × ')}
 function mcKey(m){return m.lib?m.t:m.t+': '+m.l.join(', ')}
 function poolAll(){return [...METCONS.map(m=>({t:m.t,l:m.l,p:!!m.p,lib:false})),...(S.lib||[]).map(m=>({t:m.t,l:m.l,p:!!m.p,lib:true,id:m.id}))]}
@@ -171,7 +176,7 @@ function home(){
  const cur=at(S.pos),last=S.pos>0?at(S.pos-1):null,nxt=at(S.pos+1);
  const le=last&&[...S.log].reverse().find(x=>x.type==='primary'&&x.pos===S.pos-1);
  const ahead=[1,2,3,4,5].map(i=>at(S.pos+i).move).join(' → ');
- const d=S.draft,vn=curVN(),lt=lastTime(vn),pvv=d.pv!==undefined?d.pv:lastVar(cur.move);
+ const d=S.draft,vn=curVN(),lt=lastGood(vn),pvv=d.pv!==undefined?d.pv:lastVar(cur.move);
  const lw=lt?parseFloat(lt.w):NaN,st=S.step??5,up=+(lw+st).toFixed(2);
  const sugg=isFinite(lw)?`<div class="btns"><button onclick="fillW(${lw})">Use last: ${lw}</button><button onclick="fillW(${up})">Try: ${up}</button></div>`:'';
  const R=recSec(),mc=S.mc,own=d.mo!==undefined;
@@ -219,12 +224,13 @@ function siSet(i,k,v){const a=S.draft.si=getSI();if(!a[i])a[i]={};a[i][k]=v;save
 function siAdd(){const a=S.draft.si=getSI();a.push({n:''});save();render()}
 function siDel(i){const a=S.draft.si=getSI();a.splice(i,1);if(!a.length)a.push({n:''});save();render()}
 function sf(i,k,l,v){return `<div><label for="s${k}${i}">${l}</label><input id="s${k}${i}" inputmode="decimal" value="${esc(v)}" oninput="siSet(${i},'${k}',this.value)"></div>`}
-function primLast(){const cur=at(S.pos),vn=curVN(),lt=lastTime(vn),lw=lt?parseFloat(lt.w):NaN,st=S.step??5,up=+(lw+st).toFixed(2);
+function primLast(){const cur=at(S.pos),vn=curVN(),lt=lastGood(vn),la=S.log.filter(x=>x.type==='primary'&&nameOf(x)===vn).sort((a,b)=>a.t-b.t).pop(),lw=lt?parseFloat(lt.w):NaN,st=S.step??5,up=+(lw+st).toFixed(2);
  return (lt?`<div class="dim">Last time${vn!==cur.move?' ('+esc(vn)+')':''}: ${esc(fmtSet(lt))}${lt.n?' · '+esc(lt.n):''}</div>`:'<div class="dim">First time on this movement.</div>')
+ +(la&&stOf(la)!=='completed'&&(!lt||la.t>lt.t)?`<div class="dim small">Latest session was ${stOf(la)}: ${esc(fmtSet(la))}. Suggestions use your last completed one.</div>`:'')
  +(isFinite(lw)?`<div class="btns"><button onclick="fillW(${lw})">Use last: ${lw}</button><button onclick="fillW(${up})">Try: ${up}</button></div>`:'')
  +`<button class="wide" style="min-height:40px;font-size:15px;color:var(--dim)" onclick="showProgNow()">See ${esc(vn)} progression</button>`}
-function refreshP(){const lt=lastTime(curVN());$('ltp').innerHTML=primLast();[['pw','w'],['ps','s'],['pr','r']].forEach(([id,k])=>{const el=$(id);if(el)el.placeholder=lt?lt[k]:''})}
-function slHtml(i,nm){nm=(nm||'').trim();if(!nm)return '';const sl=lastTime(nm),a=accOf(nm);
+function refreshP(){const lt=lastGood(curVN());$('ltp').innerHTML=primLast();[['pw','w'],['ps','s'],['pr','r']].forEach(([id,k])=>{const el=$(id);if(el)el.placeholder=lt?lt[k]:''})}
+function slHtml(i,nm){nm=(nm||'').trim();if(!nm)return '';const sl=lastGood(nm),a=accOf(nm);
  return (sl?'Last time: '+esc(fmtSet(sl))+(sl.n?' · '+esc(sl.n):''):'')
  +(a?`<div style="margin-top:4px">Try ${a.s} × ${a.r}${a.u?' '+a.u:''} · ${esc(a.eq)} <button style="min-height:32px;padding:2px 10px;font-size:13px" onclick="rxFill(${i})">Fill</button></div>`:'')}
 function refreshS(i){const nm=((getSI()[i]||{}).n||'').trim();$('sl'+i).innerHTML=slHtml(i,nm)}
@@ -238,10 +244,12 @@ function showFor(id){const e=S.log.find(x=>x.id===id);if(!e)return;closeSheet();
 function setMode(m){if(S.mode===m)return;S.mode=m;pickMetcon();save();render()}
 function fillW(v){S.draft.pw=String(v);save();render()}
 function askLog(){
+ window._st='completed';
  const c=at(S.pos),n=at(S.pos+1),d=S.draft,mc=S.mc,own=d.mo!==undefined,sec=recSec()[0].a.n;
  const SI=getSI().filter(it=>(it.n||'').trim()),hasS=SI.some(it=>it.w||it.s||it.r||it.nt),mcOk=!S.metconSkipped&&(!own||!!d.mo.trim()),mcOn=mcOk&&(own||!!d.mr);
  sheet(`<h2>Log WOD</h2><div class="dim small">Check what you completed. Only the primary moves the queue.</div>
  <label class="ck"><input type="checkbox" checked disabled><span><b>Primary:</b> ${esc(curVN()===c.move?c.move:curVN()+' ('+c.move+')')}</span></label>
+ ${stSeg()}
  <label class="ck"><input id="ks" type="checkbox" ${hasS?'checked':''}><span><b>Secondary:</b> ${esc(SI.map(it=>it.n.trim()).join(', ')||sec)}</span></label>
  ${mcOk?`<label class="ck"><input id="km" type="checkbox" ${mcOn?'checked':''}><span><b>Metcon:</b> ${esc(own?d.mo.trim().slice(0,60):mc.t)}</span></label>`:''}
  ${(!d.pw||!d.ps||!d.pr)?'<p class="small" style="color:var(--bad)">Weight, sets or reps are blank. You can fix it later from History.</p>':''}
@@ -249,7 +257,7 @@ function askLog(){
  <div class="btns"><button onclick="closeSheet()">Cancel</button><button class="pri" style="margin:0;font-size:18px;min-height:50px" onclick="logWod()">Log WOD</button></div>`)}
 function logWod(){
  const d=S.draft,c=at(S.pos),t=Date.now(),ks=$('ks').checked,km=$('km')&&$('km').checked,vn=curVN();
- const p={id:t,type:'primary',t,move:c.move,slot:c.slot,pos:S.pos,w:d.pw??'',s:d.ps??'',r:d.pr??'',n:d.pn??''};
+ const p={id:t,type:'primary',t,move:c.move,slot:c.slot,pos:S.pos,w:d.pw??'',s:d.ps??'',r:d.pr??'',n:d.pn??'',status:window._st||'completed'};
  if(vn!==c.move)p.variation=vn;
  S.log.push(p);let k=1;
  if(ks)getSI().filter(it=>(it.n||'').trim()).forEach(it=>{S.log.push({id:t+k,type:'secondary',t:t+k,move:it.n.trim(),w:it.w??'',s:it.s??'',r:it.r??'',n:it.nt??''});k++});
@@ -281,7 +289,7 @@ function history(){
  let out='',day='';
  L.forEach(e=>{const k=ymd(e.t);
   if(k!==day){if(day)out+='</ul>';day=k;out+=`<div style="display:flex;justify-content:space-between;align-items:center;margin-top:18px;border-bottom:1px solid var(--line)"><b style="font-family:'Barlow Condensed',sans-serif;font-size:22px">${fd(e.t)}</b><button style="min-height:36px;padding:4px 12px;font-size:14px;color:var(--dim)" onclick="addSheet('${k}')">+ Add to this day</button></div><ul class="l">`}
-  out+=`<li onclick="detail(${e.id})">${esc(e.type==='metcon'?'Metcon':nameOf(e))}<span class="tag ${e.type==='primary'?'p':''}">${TAGS[e.type]||e.type}</span>
+  out+=`<li onclick="detail(${e.id})">${esc(e.type==='metcon'?'Metcon':nameOf(e))}<span class="tag ${e.type==='primary'?'p':''}">${TAGS[e.type]||e.type}${e.type==='primary'&&stOf(e)!=='completed'?' · '+stLbl(e):''}</span>
  ${e.type==='primary'||e.type==='secondary'?`<div class="dim">${esc(fmtSet(e))}${e.variation?' · '+esc(e.move):''}</div>`:''}${e.type==='metcon'||e.type==='random'||e.type==='extra'?`<div class="dim">${esc((e.type==='metcon'?e.move:e.n||'').slice(0,80))}${e.type==='metcon'&&e.n?' · '+esc(e.n):''}</div>`:''}</li>`});
  return top+out+'</ul>'}
 function editSheet(id){const e=S.log.find(x=>x.id===id);if(!e)return;
@@ -290,12 +298,14 @@ function editSheet(id){const e=S.log.find(x=>x.id===id);if(!e)return;
  <label for="em">${mc?'What was it?':e.type==='primary'?'Primary focus (queue movement)':'Movement / name'}</label>${mc?`<textarea id="em">${esc(e.move)}</textarea>`:`<input id="em" type="text" value="${esc(e.move)}">`}
  ${e.type==='primary'?`<label for="ev" style="margin-top:10px">Variation done (blank = same as focus)</label><input id="ev" type="text" list="mvlist" value="${esc(e.variation||'')}">`:''}
  ${lift?`<div class="row"><div><label for="ew">Weight</label><input id="ew" inputmode="decimal" value="${esc(e.w)}"></div><div><label for="es">Sets</label><input id="es" inputmode="decimal" value="${esc(e.s)}"></div><div><label for="er">Reps</label><input id="er" inputmode="decimal" value="${esc(e.r)}"></div></div>`:''}
+ ${e.type==='primary'?`<label for="est" style="margin-top:10px">Status</label><select id="est">${['completed','partial','skipped'].map(v=>`<option value="${v}" ${stOf(e)===v?'selected':''}>${v[0].toUpperCase()+v.slice(1)}</option>`).join('')}</select>`:''}
  <label for="en" style="margin-top:10px">${mc?'Result (rounds or time)':'Notes'}</label><textarea id="en">${esc(e.n)}</textarea>
  <label for="ed" style="margin-top:10px">Date</label><input id="ed" type="date" value="${ymd(e.t)}">
  <div class="btns"><button onclick="closeSheet()">Cancel</button><button class="pri" style="margin:0;font-size:18px;min-height:50px" onclick="saveEdit(${id})">Save</button></div>`)}
 function saveEdit(id){const e=S.log.find(x=>x.id===id);if(!e)return;
  const m=$('em').value.trim();if(m)e.move=m;
  if($('ev')){const v=$('ev').value.trim();if(v&&v!==e.move)e.variation=v;else delete e.variation}
+ if($('est'))e.status=$('est').value;
  if($('ew')){e.w=$('ew').value.trim();e.s=$('es').value.trim();e.r=$('er').value.trim()}
  e.n=$('en').value;
  const d=$('ed').value;if(d&&d!==ymd(e.t))e.t=new Date(d+'T12:00:00').getTime();
@@ -310,7 +320,7 @@ function logExtra(){const n=$('rn').value.trim()||'Extra workout';
 function detail(id){
  const e=S.log.find(x=>x.id===id);if(!e)return;
  const prev=e.type==='primary'||e.type==='secondary'?S.log.filter(x=>nameOf(x)===nameOf(e)&&(x.type==='primary'||x.type==='secondary')&&x.id!==id&&x.t<e.t).sort((a,b)=>b.t-a.t).slice(0,5):[];
- sheet(`<h2>${esc(e.type==='metcon'?'Metcon':nameOf(e))}</h2><div class="dim">${new Date(e.t).toLocaleString()} · ${TAGS[e.type]}</div>
+ sheet(`<h2>${esc(e.type==='metcon'?'Metcon':nameOf(e))}</h2><div class="dim">${new Date(e.t).toLocaleString()} · ${TAGS[e.type]}${e.type==='primary'?' · '+stLbl(e):''}</div>
  ${e.type==='primary'?`<p>Queue position: #${e.pos+1} · ${esc(e.move)} (${esc(e.slot)})</p>`:''}
  ${e.type==='primary'||e.type==='secondary'?`<p>Weight × sets × reps: <b>${esc(fmtSet(e))}</b></p>`:`<pre>${esc(e.type==='metcon'?e.move:'')}</pre>`}
  ${e.n?`<p>Notes: ${esc(e.n)}</p>`:''}
@@ -344,7 +354,8 @@ function settings(){
  <button class="wide" ${hasUndo?'':'disabled'} onclick="confirmSheet('Undo the last logged WOD? The primary and any secondary or metcon logged with it are removed, and the primary and secondary numbers go back in the form.','Undo',undoAdv)">Undo last advancement</button>
  <button class="wide" onclick="confirmSheet('Skip ahead to ${esc(at(S.pos+1).move).replace(/'/g,"\\'")} without logging a workout?','Advance',()=>{S.pos++;save();render()})">Advance queue manually</button>
  <button class="wide" onclick="confirmSheet('Restore the original movement lists (Back/Front Squat, Clean, Snatch/OHS and so on)? History and queue number are kept.','Restore',()=>{S.slots=JSON.parse(JSON.stringify(DEF.slots));save();render()})">Restore default movements</button>
- <button class="wide danger" onclick="confirmSheet('Reset the rotation to the start? History is kept.','Reset',()=>{S.pos=0;save();render()},true)">Reset rotation</button></div>`}
+ <button class="wide danger" onclick="confirmSheet('Reset the rotation to the start? History is kept.','Reset',()=>{S.pos=0;save();render()},true)">Reset rotation</button></div>
+ <div class="card sub"><div class="dim small">Next Lift</div><h2>v12</h2><div class="dim small" style="line-height:1.7">v12 Completed / Partial / Skipped status on primary lifts<br>v11 Secondary suggestions rotate and recognize older names<br>v10 Push/pull/legs repeat rule for suggestions<br>v9 Context-aware secondary suggestions, single-leg options<br>v8 Workout library, bulk upload, workout progress<br>v7 Lift variations, several secondaries, Progress tab<br>v6 Edit logged entries<br>v5 Add entries to History by day<br>v4 Queue position sync, solo/partner metcons<br>v3 Log WOD checklist, separate random workout box<br>v2 Own metcon, dates on extras<br>v1 Queue, history, Excel backup, weight suggestions</div></div>`}
 function readSlots(){return S.slots.map((s,i)=>{const n=$('sn'+i),m=$('sm'+i);return n?{name:n.value.trim()||'Slot',moves:m.value.split('\n').map(x=>x.trim()).filter(Boolean)}:s})}
 function saveSlots(){const n=readSlots();if(n.some(s=>!s.moves.length)){sheet('<h2>Every slot needs at least one movement.</h2><button class="wide" onclick="closeSheet()">OK</button>');return}S.slots=n;save();render()}
 function moveSlot(i,d){S.slots=readSlots();const j=i+d;[S.slots[i],S.slots[j]]=[S.slots[j],S.slots[i]];save();render()}
@@ -357,8 +368,8 @@ function undoAdv(){const i=S.log.map(x=>x.type).lastIndexOf('primary');if(i<0)re
 function msg(t){sheet(`<h2>${esc(t)}</h2><button class="wide" onclick="closeSheet()">OK</button>`)}
 function exportXlsx(){
  if(!window.XLSX)return msg('The Excel library did not load. Check your connection and try again.');
- const H=['Date','Type','Movement','Variation','Workout','Slot','Queue Position','Weight','Sets','Reps','Notes'];
- const hist=[...S.log].sort((a,b)=>a.t-b.t).map(e=>({Date:new Date(e.t).toISOString(),Type:e.type,Movement:e.move,Variation:e.variation||'',Workout:e.wk||'',Slot:e.slot||'','Queue Position':e.pos==null?'':e.pos+1,Weight:e.w??'',Sets:e.s??'',Reps:e.r??'',Notes:e.n||''}));
+ const H=['Date','Type','Movement','Variation','Workout','Slot','Queue Position','Weight','Sets','Reps','Notes','Status'];
+ const hist=[...S.log].sort((a,b)=>a.t-b.t).map(e=>({Date:new Date(e.t).toISOString(),Type:e.type,Movement:e.move,Variation:e.variation||'',Workout:e.wk||'',Slot:e.slot||'','Queue Position':e.pos==null?'':e.pos+1,Weight:e.w??'',Sets:e.s??'',Reps:e.r??'',Notes:e.n||'',Status:e.type==='primary'?stOf(e):''}));
  const rot=S.slots.flatMap(s=>s.moves.map((m,j)=>({Slot:s.name,Order:j+1,Movement:m})));
  const wb=XLSX.utils.book_new();
  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(hist,{header:H}),'History');
@@ -379,7 +390,7 @@ function importXlsx(inp){
   let pc=0;
   const log=(H||[]).filter(r=>r.Movement!==''&&TAGS[r.Type]).map((r,i)=>{
    let t=typeof r.Date==='number'?Math.round((r.Date-25569)*864e5):new Date(r.Date).getTime();if(!isFinite(t))t=Date.now()+i;
-   const e={id:t+i,type:r.Type,t,move:String(r.Movement),w:r.Weight,s:r.Sets,r:r.Reps,n:String(r.Notes||'')};if(r.Variation)e.variation=String(r.Variation);if(r.Workout)e.wk=String(r.Workout);
+   const e={id:t+i,type:r.Type,t,move:String(r.Movement),w:r.Weight,s:r.Sets,r:r.Reps,n:String(r.Notes||'')};if(r.Variation)e.variation=String(r.Variation);if(r.Workout)e.wk=String(r.Workout);if(r.Type==='primary'&&['completed','partial','skipped'].includes(String(r.Status||'').toLowerCase()))e.status=String(r.Status).toLowerCase();
    if(r.Type==='primary'){const p=Number(r['Queue Position'])-1;e.pos=isFinite(p)&&r['Queue Position']!==''?p:pc;e.slot=String(r.Slot||'');pc++}
    return e});
   let slots=S.slots;
@@ -442,7 +453,7 @@ function chart(p){if(p.length<2)return '';
  const W=320,H=140,P=30,xs=p.map(q=>q.t),x0=Math.min(...xs),x1=Math.max(...xs),ws=p.map(q=>q.w),lo=Math.min(...ws),hi=Math.max(...ws);
  const X=t=>P+(x1===x0?0:(t-x0)/(x1-x0))*(W-P*2),Y=w=>H-P-(hi===lo?.5:(w-lo)/(hi-lo))*(H-P*2);
  const pts=p.map(q=>X(q.t).toFixed(1)+','+Y(q.w).toFixed(1)).join(' ');
- return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;margin:10px 0" role="img" aria-label="Weight over time"><polyline points="${pts}" fill="none" style="stroke:var(--acc);stroke-width:2.5"/>${p.map(q=>`<circle cx="${X(q.t).toFixed(1)}" cy="${Y(q.w).toFixed(1)}" r="4" style="fill:var(--acc)"/>`).join('')}<g style="fill:var(--dim);font-size:11px"><text x="2" y="${(Y(hi)+4).toFixed(1)}">${hi}</text>${hi!==lo?`<text x="2" y="${(Y(lo)+4).toFixed(1)}">${lo}</text>`:''}<text x="${P}" y="${H-6}">${fd(x0)}</text><text x="${W-P}" y="${H-6}" text-anchor="end">${fd(x1)}</text></g></svg>`}
+ return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;margin:10px 0" role="img" aria-label="Weight over time"><polyline points="${pts}" fill="none" style="stroke:var(--acc);stroke-width:2.5"/>${p.map(q=>`<circle cx="${X(q.t).toFixed(1)}" cy="${Y(q.w).toFixed(1)}" r="4" style="${q.p?'fill:var(--bg);stroke:var(--acc);stroke-width:2':'fill:var(--acc)'}"/>`).join('')}<g style="fill:var(--dim);font-size:11px"><text x="2" y="${(Y(hi)+4).toFixed(1)}">${hi}</text>${hi!==lo?`<text x="2" y="${(Y(lo)+4).toFixed(1)}">${lo}</text>`:''}<text x="${P}" y="${H-6}">${fd(x0)}</text><text x="${W-P}" y="${H-6}" text-anchor="end">${fd(x1)}</text></g></svg>`}
 function progDetail(){
  if(pg.k==='w'){const rows=S.log.filter(e=>(e.type==='metcon'||e.type==='random'||e.type==='extra')&&wkey(e)===pg.name).sort((a,b)=>b.t-a.t);
   if(!rows.length)return `<button style="min-height:44px;padding:8px 14px" onclick="pg=null;render()">← Back</button><p class="dim">No sessions yet.</p>`;
@@ -451,21 +462,21 @@ function progDetail(){
   <div class="dim">${rows.length} time${rows.length===1?'':'s'} · most recent ${fd(rows[0].t)}</div>
   <ul class="l">${rows.map(e=>`<li onclick="detail(${e.id})"><b>${fd(e.t)}</b> ${esc(e.n||'No result noted')}<span class="tag">${TAGS[e.type]}</span></li>`).join('')}</ul>`}
  const f=pg.k==='f',rows=(f?S.log.filter(e=>e.type==='primary'&&e.move===pg.name):lifts().filter(e=>nameOf(e)===pg.name)).sort((a,b)=>a.t-b.t);
- const pts=rows.map(e=>({t:e.t,w:parseFloat(e.w)})).filter(q=>isFinite(q.w)),b=best(rows);
+ const pts=rows.filter(e=>stOf(e)!=='skipped').map(e=>({t:e.t,w:parseFloat(e.w),p:stOf(e)==='partial'})).filter(q=>isFinite(q.w)),b=best(rows.filter(e=>stOf(e)==='completed'));
  return `<button style="min-height:44px;padding:8px 14px" onclick="pg=null;render()">← Back</button>
  <h2 style="margin-top:12px">${esc(pg.name)}${f?' · all variations':''}</h2>
  <div class="dim">${rows.length} session${rows.length===1?'':'s'}${b!=null?' · best weight '+b:''}</div>
- ${chart(pts)}
- ${rows.length?`<ul class="l">${[...rows].reverse().map(e=>`<li onclick="detail(${e.id})"><b>${fd(e.t)}</b> ${esc(fmtSet(e))}<span class="tag ${e.type==='primary'?'p':''}">${TAGS[e.type]}</span>${f&&e.variation?`<div class="dim">${esc(e.variation)}</div>`:''}${e.n?`<div class="dim small">${esc(e.n)}</div>`:''}</li>`).join('')}</ul>`:'<p class="dim">No sessions yet.</p>'}`}
+ ${chart(pts)}${pts.some(q=>q.p)?'<div class="dim small">Hollow dots are partial sessions.</div>':''}
+ ${rows.length?`<ul class="l">${[...rows].reverse().map(e=>`<li onclick="detail(${e.id})"><b>${fd(e.t)}</b> ${esc(fmtSet(e))}<span class="tag ${e.type==='primary'?'p':''}">${TAGS[e.type]}${e.type==='primary'&&stOf(e)!=='completed'?' · '+stLbl(e):''}</span>${f&&e.variation?`<div class="dim">${esc(e.variation)}</div>`:''}${e.n?`<div class="dim small">${esc(e.n)}</div>`:''}</li>`).join('')}</ul>`:'<p class="dim">No sessions yet.</p>'}`}
 function progress(){
  if(pg)return progDetail();
  pgNames=[];const ref=n=>{pgNames.push(n);return pgNames.length-1};
- const L=lifts(),W=new Map();
+ const L=lifts().filter(e=>stOf(e)!=='skipped'),W=new Map();
  S.log.filter(e=>e.type==='metcon'||e.type==='random'||e.type==='extra').forEach(e=>{const k=wkey(e);if(!W.has(k))W.set(k,[]);W.get(k).push(e)});
  if(!L.length&&!W.size)return `<h2>Progress</h2><p class="dim">Log a lift or workout and its progression shows up here.</p>`;
  const of=n=>L.filter(e=>nameOf(e)===n).sort((x,y)=>x.t-y.t);
  const lastT=n=>of(n).pop().t;
- const stat=n=>{const a=of(n),l=a[a.length-1],b=best(a);return `<div class="dim small">${a.length} session${a.length>1?'s':''} · last ${esc(fmtSet(l))}${b!=null?' · best '+b:''}</div>`};
+ const stat=n=>{const a=of(n),l=a[a.length-1],b=best(a.filter(e=>stOf(e)==='completed'));return `<div class="dim small">${a.length} session${a.length>1?'s':''} · last ${esc(fmtSet(l))}${b!=null?' · best '+b:''}</div>`};
  const row=n=>`<li onclick="showProg('v',${ref(n)})"><b>${esc(n)}</b>${stat(n)}</li>`;
  const foc=new Map(),sec=new Set();
  L.forEach(e=>{if(e.type==='primary'){if(!foc.has(e.move))foc.set(e.move,new Set());foc.get(e.move).add(nameOf(e))}else sec.add(e.move)});
